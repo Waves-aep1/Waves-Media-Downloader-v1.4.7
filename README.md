@@ -26,9 +26,30 @@ Current version: `1.4.8`
 - Adobe After Effects 2022 or newer
 - Internet access
 
-The installer can install or update `yt-dlp`, `spotify-dlp`, FFmpeg, Python 3.12, and `winget` when required.
+The signed ZXP includes its required Windows command-line tools. The traditional
+ZIP installer can install or update `yt-dlp`, `spotify-dlp`, FFmpeg, Python
+3.12, and `winget` when required.
 
 ## Installation
+
+Choose either the signed ZXP or traditional ZIP installation.
+
+### Signed ZXP
+
+1. Download `Waves-Media-Downloader-1.4.8-win-x64.zxp` from the GitHub release.
+2. Install it using a compatible CEP/ZXP installer.
+3. If the installer displays a compatibility warning despite After Effects
+   being installed, choose **Install** to continue.
+4. Restart After Effects.
+5. Open `Window > Extensions > Waves Media Downloader`.
+6. Choose a download folder.
+
+The signed ZXP bundles yt-dlp, FFmpeg, FFprobe, Python, and spotify-dlp. These
+tools are silently activated for the current Windows user. This installation
+does not require `install-windows.bat`, administrator rights, `winget`, or CEP
+`PlayerDebugMode`.
+
+### Traditional ZIP
 
 1. Extract the release ZIP into a new folder.
 2. Run `install-windows.bat`.
@@ -37,16 +58,9 @@ The installer can install or update `yt-dlp`, `spotify-dlp`, FFmpeg, Python 3.12
 5. Open `Window > Extensions > Waves Media Downloader`.
 6. Choose a download folder.
 
-Signed releases may also be distributed as a `.zxp`. Install that package with
-a compatible CEP/ZXP installer, restart After Effects, and open the panel from
-`Window > Extensions`. The signed package contains its Windows command-line
-dependencies and silently activates them for the current user; it does not
-require the ZIP installer, administrator rights, or CEP PlayerDebugMode.
-
-
-### Public Preview Notice
-
-This version is an unsigned CEP panel. The installer enables Adobe CEP `PlayerDebugMode` for the current Windows user so After Effects can load it. A signed distribution package is planned for a later release.
+The ZIP installer remains available for users who prefer the original
+installation method. It installs the unsigned development-style CEP panel and
+enables `PlayerDebugMode` for the current Windows user.
 
 ## Privacy
 
@@ -72,7 +86,11 @@ Downloads currently use a blocking After Effects host call. After Effects may ap
 
 ## Uninstall
 
-Run `uninstall-windows.bat`. The uninstaller can optionally remove settings, downloads, installed command-line tools, and the local FFmpeg copy.
+- ZXP installation: remove Waves Media Downloader through the CEP/ZXP installer.
+- ZIP installation: run `uninstall-windows.bat`.
+
+Saved settings, downloads, and managed command-line tools are stored separately
+from the panel and can be removed manually if a complete cleanup is required.
 
 ## License And Use
 
