@@ -20,6 +20,9 @@ release/
 *.build.json
 Resources/toolchain/
 .build/
+DEVELOPMENT.md
+test-release.ps1
+build-zxp.ps1
 
 # Local Codex state
 .agents/
