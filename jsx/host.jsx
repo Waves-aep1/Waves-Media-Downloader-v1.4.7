@@ -405,11 +405,20 @@
       return MANAGED_TOOLCHAIN_SESSION;
     }
     try {
+      var resultFile = new File(settingsFolder().fsName + "/toolchain-provision-result.json");
+      if (resultFile.exists) {
+        resultFile.remove();
+      }
       var command = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File " +
         quotePowerShellArgument(provisioner.fsName) + " -SourceRoot " +
         quotePowerShellArgument(source.fsName) + " -InstallRoot " +
-        quotePowerShellArgument(managedToolsRoot().fsName);
+        quotePowerShellArgument(managedToolsRoot().fsName) + " -ResultPath " +
+        quotePowerShellArgument(resultFile.fsName);
       var output = system.callSystem(command);
+      if (resultFile.exists) {
+        output = readTextFile(resultFile);
+        resultFile.remove();
+      }
       var result = parseJson(String(output || "").replace(/^\s+|\s+$/g, ""));
       if (result && result.ok && result.tools) {
         MANAGED_TOOLCHAIN_SESSION = result;

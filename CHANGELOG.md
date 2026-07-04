@@ -9,6 +9,8 @@ User-visible changes to Waves Media Downloader are recorded here.
 - Fixed command-runner discovery for machine-wide ZXP installations.
 - Prevented failed media probes from converting video downloads into audio-only WAV files.
 - Migrated the legacy `AE YouTube Imports` default to `Waves Media Downloads` while preserving custom folders.
+- Made first-launch managed-tool activation reliable when AE does not capture hidden PowerShell output.
+- Corrected ZXP packaging to use the standalone yt-dlp executable instead of an incomplete one-folder runtime.
 
 ## 1.4.7 - 2026-06-28
 

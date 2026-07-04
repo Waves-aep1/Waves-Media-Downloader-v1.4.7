@@ -3,7 +3,9 @@ param(
   [string]$SourceRoot,
 
   [Parameter(Mandatory = $true)]
-  [string]$InstallRoot
+  [string]$InstallRoot,
+
+  [string]$ResultPath = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -112,18 +114,30 @@ try {
     $toolPaths[$property.Name] = $toolPath
   }
 
-  [ordered]@{
+  $result = [ordered]@{
     ok = $true
     provisioned = (-not $installed)
     toolchainVersion = $version
     installRoot = $target
     tools = $toolPaths
   } | ConvertTo-Json -Compress -Depth 5
+  if ($ResultPath) {
+    Set-Content -LiteralPath $ResultPath -Value $result -Encoding UTF8
+  }
+  else {
+    $result
+  }
 }
 catch {
-  [ordered]@{
+  $result = [ordered]@{
     ok = $false
     error = $_.Exception.Message
   } | ConvertTo-Json -Compress
+  if ($ResultPath) {
+    Set-Content -LiteralPath $ResultPath -Value $result -Encoding UTF8
+  }
+  else {
+    $result
+  }
   exit 1
 }
