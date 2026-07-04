@@ -2,7 +2,13 @@
 
 User-visible changes to Waves Media Downloader are recorded here.
 
-## Unreleased
+## 1.4.8 - 2026-07-04
+
+- Added signed ZXP packaging with bundled, silently provisioned Windows dependencies.
+- Added verified and repairable managed toolchain installation without changing the panel workflow.
+- Fixed command-runner discovery for machine-wide ZXP installations.
+- Prevented failed media probes from converting video downloads into audio-only WAV files.
+- Migrated the legacy `AE YouTube Imports` default to `Waves Media Downloads` while preserving custom folders.
 
 ## 1.4.7 - 2026-06-28
 

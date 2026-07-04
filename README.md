@@ -2,7 +2,7 @@
 
 Waves Media Downloader downloads media and imports it directly into Adobe After Effects on Windows.
 
-Current version: `1.4.7`
+Current version: `1.4.8`
 
 ## Supported Sources
 
@@ -32,10 +32,16 @@ The installer can install or update `yt-dlp`, `spotify-dlp`, FFmpeg, Python 3.12
 
 1. Extract the release ZIP into a new folder.
 2. Run `install-windows.bat`.
-3. Confirm the installer shows build `1.4.7` and the expected source folder.
+3. Confirm the installer shows build `1.4.8` and the expected source folder.
 4. Restart After Effects.
 5. Open `Window > Extensions > Waves Media Downloader`.
 6. Choose a download folder.
+
+Signed releases may also be distributed as a `.zxp`. Install that package with
+a compatible CEP/ZXP installer, restart After Effects, and open the panel from
+`Window > Extensions`. The signed package contains its Windows command-line
+dependencies and silently activates them for the current user; it does not
+require the ZIP installer, administrator rights, or CEP PlayerDebugMode.
 
 
 ### Public Preview Notice

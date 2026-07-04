@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<ExtensionManifest Version="7.0" ExtensionBundleId="waves.media.downloader" ExtensionBundleVersion="1.4.7" ExtensionBundleName="Waves Media Downloader">
+<ExtensionManifest Version="7.0" ExtensionBundleId="waves.media.downloader" ExtensionBundleVersion="1.4.8" ExtensionBundleName="Waves Media Downloader">
   <ExtensionList>
-    <Extension Id="waves.media.downloader.panel" Version="1.4.7" />
+    <Extension Id="waves.media.downloader.panel" Version="1.4.8" />
   </ExtensionList>
   <ExecutionEnvironment>
     <HostList>

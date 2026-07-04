@@ -1,21 +1,35 @@
-# Private signing files
+# Private signing files and secrets
 *.p12
 *.pfx
 *.key
-.rnd
+*.pem
+*.rnd
 ZXPSignCmd.exe
+.env
+.env.*
+*.secret
+*.password
+-CertificatePath
+-CertificatePassword
 
 # Release/build artifacts
 release/
 *.zxp
 *.zip
+*.sha256
+*.build.json
+Resources/toolchain/
+.build/
 
-# Dev/private folders
+# Local Codex state
 .agents/
-.git/
+.codex/
 
-# Logs/temp
+# Logs/editor/OS temporary files
 *.log
 *.tmp
+*.bak
+*.swp
+Thumbs.db
 .DS_Store
 desktop.ini

@@ -1,0 +1,15 @@
+Waves Media Downloader - Third-Party Notices
+
+Signed ZXP releases may include the following separately distributed tools:
+
+- yt-dlp (The Unlicense): https://github.com/yt-dlp/yt-dlp
+- FFmpeg (license depends on the selected build configuration):
+  https://ffmpeg.org/legal.html
+- Python (Python Software Foundation License):
+  https://docs.python.org/3/license.html
+- spotify-dlp and its Python dependencies:
+  https://pypi.org/project/spotify-dlp/
+
+The ZXP build process must preserve the license files supplied by downloaded
+artifacts and Python packages. Third-party tools remain subject to their own
+licenses and terms. This notice does not replace those licenses.

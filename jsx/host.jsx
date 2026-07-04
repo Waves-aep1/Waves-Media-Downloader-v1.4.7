@@ -2,7 +2,8 @@
   var SETTINGS_FILE = "Waves-Media-Downloader-settings.json";
   var LEGACY_SETTINGS_FILE = "AE-YouTube-Importer-settings.json";
   var DOWNLOAD_CACHE_FILE = "download-cache.json";
-  var EXTENSION_VERSION = "1.4.7";
+  var EXTENSION_VERSION = "1.4.8";
+  var MANAGED_TOOLCHAIN_SESSION = null;
   var EXTENSION_ROOT = (function () {
     try {
       return new File($.fileName).parent.parent;
@@ -201,6 +202,9 @@
   }
 
   function runToolWithArgs(executable, args, label, settings, workingDirectory, jobId, progressFilename) {
+    var managedInvocation = managedSpotifyInvocation(executable, args || []);
+    executable = managedInvocation.executable;
+    args = managedInvocation.arguments;
     var script = runnerScriptFile();
     if (!script.exists) {
       throw new Error("Waves command runner is missing.\nExpected: " + script.fsName);
@@ -295,21 +299,166 @@
     return Folder.myDocuments.fsName + "/Waves Media Downloads";
   }
 
+  function migrateLegacyDefaultDownloadDir(settings) {
+    if (!settings || !settings.downloadDir) {
+      return false;
+    }
+    var current = String(settings.downloadDir).replace(/\//g, "\\").replace(/\\+$/g, "").toLowerCase();
+    var legacyDefault = String(Folder.myDocuments.fsName + "/AE YouTube Imports").replace(/\//g, "\\").replace(/\\+$/g, "").toLowerCase();
+    if (current !== legacyDefault) {
+      return false;
+    }
+    settings.downloadDir = defaultDownloadDir();
+    settings.defaultDownloadDir = defaultDownloadDir();
+    return true;
+  }
+
   function extensionRootFolder() {
+    try {
+      var cepRootPath = String($.global.WAVES_EXTENSION_PATH || "");
+      if (cepRootPath) {
+        cepRootPath = cepRootPath.replace(/^file:\/\/\/?/i, "");
+        if (/^\/[A-Za-z]:/.test(cepRootPath)) {
+          cepRootPath = cepRootPath.substring(1);
+        }
+        var cepRoot = new Folder(cepRootPath);
+        var cepRunner = new File(cepRoot.fsName + "/helpers/waves-runner.ps1");
+        if (cepRunner.exists) {
+          return cepRoot;
+        }
+      }
+    } catch (cepPathError) {}
     var capturedRunner = new File(EXTENSION_ROOT.fsName + "/helpers/waves-runner.ps1");
     if (capturedRunner.exists) {
       return EXTENSION_ROOT;
     }
-    var installedRoot = new Folder(Folder.userData.fsName + "/Adobe/CEP/extensions/Waves Media Downloader");
-    var installedRunner = new File(installedRoot.fsName + "/helpers/waves-runner.ps1");
-    if (installedRunner.exists) {
-      return installedRoot;
+    var candidates = [
+      Folder.userData.fsName + "/Adobe/CEP/extensions/waves.media.downloader",
+      Folder.userData.fsName + "/Adobe/CEP/extensions/Waves Media Downloader"
+    ];
+    if (typeof $.getenv === "function") {
+      var commonX86 = $.getenv("CommonProgramFiles(x86)");
+      var common = $.getenv("CommonProgramFiles");
+      if (commonX86) {
+        candidates.push(commonX86 + "/Adobe/CEP/extensions/waves.media.downloader");
+      }
+      if (common) {
+        candidates.push(common + "/Adobe/CEP/extensions/waves.media.downloader");
+      }
+    }
+    for (var i = 0; i < candidates.length; i += 1) {
+      var installedRoot = new Folder(candidates[i]);
+      var installedRunner = new File(installedRoot.fsName + "/helpers/waves-runner.ps1");
+      if (installedRunner.exists) {
+        return installedRoot;
+      }
     }
     return EXTENSION_ROOT;
   }
 
   function runnerScriptFile() {
     return new File(extensionRootFolder().fsName + "/helpers/waves-runner.ps1");
+  }
+
+  function managedSpotifyInvocation(executable, args) {
+    var value = String(executable || "");
+    if (!/spotify-dlp\.cmd$/i.test(value)) {
+      return { executable: executable, arguments: args || [] };
+    }
+    var shim = new File(value);
+    var python = new File(shim.parent.fsName + "/python/python.exe");
+    var launcher = new File(shim.parent.fsName + "/python/spotify_dlp_launcher.py");
+    if (!python.exists || !launcher.exists) {
+      return { executable: executable, arguments: args || [] };
+    }
+    return {
+      executable: python.fsName,
+      arguments: [launcher.fsName].concat(args || [])
+    };
+  }
+
+  function bundledToolchainFolder() {
+    return new Folder(extensionRootFolder().fsName + "/Resources/toolchain/win-x64");
+  }
+
+  function managedToolsRoot() {
+    var localAppData = (typeof $.getenv === "function" ? $.getenv("LOCALAPPDATA") : "") || Folder.userData.fsName;
+    return new Folder(localAppData + "/Waves Media Downloader/tools");
+  }
+
+  function quotePowerShellArgument(value) {
+    return '"' + String(value || "").replace(/"/g, '""') + '"';
+  }
+
+  function provisionManagedToolchain() {
+    if (MANAGED_TOOLCHAIN_SESSION !== null) {
+      return MANAGED_TOOLCHAIN_SESSION;
+    }
+    MANAGED_TOOLCHAIN_SESSION = {};
+    if ($.os.toLowerCase().indexOf("windows") < 0) {
+      return MANAGED_TOOLCHAIN_SESSION;
+    }
+    var source = bundledToolchainFolder();
+    var manifest = new File(source.fsName + "/toolchain-manifest.json");
+    var provisioner = new File(extensionRootFolder().fsName + "/helpers/provision-toolchain.ps1");
+    if (!source.exists || !manifest.exists || !provisioner.exists) {
+      return MANAGED_TOOLCHAIN_SESSION;
+    }
+    try {
+      var command = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File " +
+        quotePowerShellArgument(provisioner.fsName) + " -SourceRoot " +
+        quotePowerShellArgument(source.fsName) + " -InstallRoot " +
+        quotePowerShellArgument(managedToolsRoot().fsName);
+      var output = system.callSystem(command);
+      var result = parseJson(String(output || "").replace(/^\s+|\s+$/g, ""));
+      if (result && result.ok && result.tools) {
+        MANAGED_TOOLCHAIN_SESSION = result;
+      }
+    } catch (error) {
+      MANAGED_TOOLCHAIN_SESSION = {};
+    }
+    return MANAGED_TOOLCHAIN_SESSION;
+  }
+
+  function isManagedOrDefaultToolPath(value, defaultName) {
+    var path = String(value || "");
+    if (!path || path.toLowerCase() === String(defaultName || "").toLowerCase()) {
+      return true;
+    }
+    var normalized = path.replace(/\//g, "\\").toLowerCase();
+    var managedRoot = managedToolsRoot().fsName.replace(/\//g, "\\").toLowerCase();
+    return normalized.indexOf(managedRoot + "\\") === 0;
+  }
+
+  function applyManagedToolchain(settings) {
+    var managed = provisionManagedToolchain();
+    if (!managed || !managed.tools) {
+      return false;
+    }
+    var changed = false;
+    if (managed.tools.ytdlp && isManagedOrDefaultToolPath(settings.ytdlpPath, "yt-dlp")) {
+      if (settings.ytdlpPath !== managed.tools.ytdlp) {
+        settings.ytdlpPath = managed.tools.ytdlp;
+        changed = true;
+      }
+    }
+    if (managed.tools.spotifyDlp && isManagedOrDefaultToolPath(settings.spotifyDlpPath, "spotify-dlp")) {
+      if (settings.spotifyDlpPath !== managed.tools.spotifyDlp) {
+        settings.spotifyDlpPath = managed.tools.spotifyDlp;
+        changed = true;
+      }
+    }
+    if (managed.tools.ffmpeg && isManagedOrDefaultToolPath(settings.ffmpegPath, "")) {
+      if (settings.ffmpegPath !== managed.tools.ffmpeg) {
+        settings.ffmpegPath = managed.tools.ffmpeg;
+        changed = true;
+      }
+    }
+    if (settings.toolchainVersion !== managed.toolchainVersion) {
+      settings.toolchainVersion = managed.toolchainVersion;
+      changed = true;
+    }
+    return changed;
   }
 
   function defaultSpotifyDlpPath() {
@@ -394,7 +543,12 @@
       }
     }
     if (!file.exists) {
-      return normalizeSettingsPaths(applyRuntimeSettings(settings));
+      settings = normalizeSettingsPaths(applyRuntimeSettings(settings));
+      var newSettingsMigrated = migrateLegacyDefaultDownloadDir(settings);
+      if (applyManagedToolchain(settings) || newSettingsMigrated) {
+        writeSettings(settings);
+      }
+      return settings;
     }
 
     file.open("r");
@@ -410,7 +564,12 @@
       settings.conversionMode = "auto";
       settings.conversionPresetDefaultVersion = 1;
     }
-    return normalizeSettingsPaths(applyRuntimeSettings(settings));
+    settings = normalizeSettingsPaths(applyRuntimeSettings(settings));
+    var legacyDefaultMigrated = migrateLegacyDefaultDownloadDir(settings);
+    if (applyManagedToolchain(settings) || legacyDefaultMigrated) {
+      writeSettings(settings);
+    }
+    return settings;
   }
 
   function normalizeSettingsPaths(settings) {
@@ -1079,6 +1238,9 @@
   function probeMediaInfo(file, settings) {
     try {
       var result = runToolWithArgs(ffprobeCommand(settings), ["-v", "error", "-show_format", "-show_streams", "-of", "json", file.fsName], "ffprobe-media", settings);
+      if (result.ok !== true && result.exitCode !== 0) {
+        throw new Error(result.error || result.output || "FFprobe failed.");
+      }
       var data = parseJson(result.internalOutput || result.output || "{}");
       var info = { extension: fileExtension(file), container: "", video: null, audio: null, hasVideo: false, hasAudio: false, vfr: false };
       info.container = data.format && data.format.format_name ? String(data.format.format_name).toLowerCase() : "";
@@ -1105,14 +1267,23 @@
   function classifyAeCompatibility(file, settings, source) {
     var info = probeMediaInfo(file, settings);
     var ext = info.extension;
+    var knownAudioExtension = { ".wav": true, ".mp3": true, ".m4a": true, ".aac": true, ".flac": true, ".ogg": true }[ext] === true;
+    var knownVideoExtension = { ".mp4": true, ".mov": true, ".m4v": true, ".webm": true, ".mkv": true, ".avi": true, ".wmv": true, ".mpeg": true, ".mpg": true, ".m2v": true, ".m2t": true, ".mxf": true }[ext] === true;
     var videoCodec = info.video ? String(info.video.codec_name || "").toLowerCase() : "";
     var pixFmt = info.video ? String(info.video.pix_fmt || "").toLowerCase() : "";
     var transfer = info.video ? String(info.video.color_transfer || "").toLowerCase() : "";
     var primaries = info.video ? String(info.video.color_primaries || "").toLowerCase() : "";
     var audioCodec = info.audio ? String(info.audio.codec_name || "").toLowerCase() : "";
     var hdr = transfer === "smpte2084" || transfer === "arib-std-b67" || primaries === "bt2020" || primaries === "bt2020nc";
-    var result = { status: "unknown", reason: "Media compatibility could not be confirmed.", recommendedPresetId: info.hasVideo ? "h264_high" : "audio_wav_48k", mediaInfo: info, isH264Friendly: false, isAudioFriendly: false, hdr: hdr, vfr: info.vfr };
+    var result = { status: "unknown", reason: "Media compatibility could not be confirmed.", recommendedPresetId: info.hasVideo || knownVideoExtension ? "h264_high" : "audio_wav_48k", mediaInfo: info, isH264Friendly: false, isAudioFriendly: false, hdr: hdr, vfr: info.vfr };
     if (info.probeFailed) {
+      if (knownVideoExtension) {
+        result.status = "needs_conversion";
+        result.reason = "Media probing failed; preserving the source as video with an AE-friendly conversion.";
+        result.mediaInfo.hasVideo = true;
+      } else if (knownAudioExtension) {
+        result.mediaInfo.hasAudio = true;
+      }
       return result;
     }
     if (!info.hasVideo && info.hasAudio) {
@@ -2018,10 +2189,11 @@
       var payloadFile = new File(settingsFolder().fsName + "/spotify-auth-payload.json");
       payloadFile.encoding = "UTF-8";
       payloadFile.open("w");
+      var authInvocation = managedSpotifyInvocation(settings.spotifyDlpPath || "spotify-dlp", authArgs);
       payloadFile.write(toJson({
         operation: "runTool",
-        executable: settings.spotifyDlpPath || "spotify-dlp",
-        arguments: authArgs,
+        executable: authInvocation.executable,
+        arguments: authInvocation.arguments,
         workingDirectory: settingsFolder().fsName
       }));
       payloadFile.close();
@@ -2105,19 +2277,22 @@
     var script = new File(settingsFolder().fsName + "/update-dependencies.ps1");
     script.encoding = "UTF-8";
     script.open("w");
+    script.write("param([string]$YtdlpPath, [string]$SpotifyDlpPath)\r\n");
     script.write("$ErrorActionPreference = 'Continue'\r\n");
     script.write("[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12\r\n");
     script.write("function FindExe([string]$name) { $cmd = Get-Command $name -ErrorAction SilentlyContinue; if ($cmd) { return $cmd.Source }; foreach ($root in @((Join-Path $env:APPDATA 'Python'), (Join-Path $env:LOCALAPPDATA 'Programs\\Python'))) { if (Test-Path $root) { $match = Get-ChildItem -Path $root -Recurse -Filter $name -File -ErrorAction SilentlyContinue | Select-Object -First 1; if ($match) { return $match.FullName } } }; return '' }\r\n");
     script.write("function Run($label, $block) { Write-Output ('--- ' + $label + ' ---'); try { & $block 2>&1 | Out-String | Write-Output } catch { Write-Output $_.Exception.Message } }\r\n");
     script.write("function DownloadTrusted([string]$uri, [string]$checksumUri, [string]$outFile) { foreach ($candidate in @($uri, $checksumUri)) { $u = [Uri]$candidate; if ($u.Scheme -ne 'https' -or $u.Host.ToLowerInvariant() -ne 'www.gyan.dev') { throw ('Refusing unapproved FFmpeg source: ' + $candidate) } }; $checksumText = [string](Invoke-WebRequest -Uri $checksumUri -UseBasicParsing).Content; $match = [regex]::Match($checksumText, '(?i)(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])'); if (-not $match.Success) { throw 'Published FFmpeg checksum was missing or invalid.' }; Invoke-WebRequest -Uri $uri -OutFile $outFile -UseBasicParsing; $hash = (Get-FileHash -LiteralPath $outFile -Algorithm SHA256).Hash.ToLowerInvariant(); if ($hash -ne $match.Value.ToLowerInvariant()) { Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue; throw 'FFmpeg failed SHA-256 verification.' }; Write-Output ('Verified FFmpeg SHA-256: ' + $hash) }\r\n");
-    script.write("Run 'yt-dlp' { if (Get-Command yt-dlp -ErrorAction SilentlyContinue) { yt-dlp -U } elseif (Get-Command py -ErrorAction SilentlyContinue) { py -m pip install --user --upgrade yt-dlp } else { python -m pip install --user --upgrade yt-dlp } }\r\n");
-    script.write("Run 'spotify-dlp' { if (Get-Command py -ErrorAction SilentlyContinue) { py -m pip install --user --upgrade spotify-dlp } else { python -m pip install --user --upgrade spotify-dlp } }\r\n");
+    script.write("Run 'yt-dlp' { if ($YtdlpPath -and (Test-Path -LiteralPath $YtdlpPath)) { & $YtdlpPath -U } elseif (Get-Command yt-dlp -ErrorAction SilentlyContinue) { yt-dlp -U } elseif (Get-Command py -ErrorAction SilentlyContinue) { py -m pip install --user --upgrade yt-dlp } else { python -m pip install --user --upgrade yt-dlp } }\r\n");
+    script.write("Run 'spotify-dlp' { $managedRoot = if ($SpotifyDlpPath) { Split-Path -Parent $SpotifyDlpPath } else { '' }; $managedPython = if ($managedRoot) { Join-Path $managedRoot 'python\\python.exe' } else { '' }; $managedPackages = if ($managedRoot) { Join-Path $managedRoot 'python\\Lib\\site-packages' } else { '' }; if ($managedPython -and (Test-Path -LiteralPath $managedPython)) { & $managedPython -m pip install --disable-pip-version-check --no-compile --target $managedPackages --upgrade spotify-dlp } elseif (Get-Command py -ErrorAction SilentlyContinue) { py -m pip install --user --upgrade spotify-dlp } else { python -m pip install --user --upgrade spotify-dlp } }\r\n");
     script.write("$ffRoot = Join-Path $env:LOCALAPPDATA 'Waves Media Downloader\\ffmpeg'\r\n");
     script.write("$ffZip = Join-Path $env:TEMP 'ffmpeg-release-essentials.zip'\r\n");
     script.write("Run 'FFmpeg' { $stage = Join-Path $env:TEMP ('waves-ffmpeg-stage-' + [guid]::NewGuid().ToString('N')); $backup = ''; $createdRoot = $false; try { New-Item -ItemType Directory -Force -Path $stage | Out-Null; DownloadTrusted 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.sha256' $ffZip; Expand-Archive -Path $ffZip -DestinationPath $stage -Force; $ffmpeg = Get-ChildItem -Path $stage -Recurse -Filter 'ffmpeg.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1; $ffprobe = Get-ChildItem -Path $stage -Recurse -Filter 'ffprobe.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1; if (-not $ffmpeg -or -not $ffprobe) { throw 'FFmpeg archive did not contain ffmpeg.exe and ffprobe.exe.' }; if (Test-Path -LiteralPath $ffRoot) { $backup = $ffRoot + '-backup-' + [guid]::NewGuid().ToString('N'); Move-Item -LiteralPath $ffRoot -Destination $backup }; New-Item -ItemType Directory -Force -Path $ffRoot | Out-Null; $createdRoot = $true; Copy-Item -Path (Join-Path $stage '*') -Destination $ffRoot -Recurse -Force; $installedFfmpeg = Get-ChildItem -Path $ffRoot -Recurse -Filter 'ffmpeg.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1; $installedFfprobe = Get-ChildItem -Path $ffRoot -Recurse -Filter 'ffprobe.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1; if (-not $installedFfmpeg -or -not $installedFfprobe) { throw 'The installed FFmpeg copy could not be verified.' }; if ($backup -and (Test-Path -LiteralPath $backup)) { Remove-Item -LiteralPath $backup -Recurse -Force; $backup = '' } } catch { if ($backup -and (Test-Path -LiteralPath $backup)) { if (Test-Path -LiteralPath $ffRoot) { Remove-Item -LiteralPath $ffRoot -Recurse -Force -ErrorAction SilentlyContinue }; Move-Item -LiteralPath $backup -Destination $ffRoot -Force; $backup = '' } elseif ($createdRoot -and (Test-Path -LiteralPath $ffRoot)) { Remove-Item -LiteralPath $ffRoot -Recurse -Force -ErrorAction SilentlyContinue }; throw } finally { if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue } } }\r\n");
     script.write("$ffmpeg = ''; if (Test-Path $ffRoot) { $m = Get-ChildItem -Path $ffRoot -Recurse -Filter 'ffmpeg.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1; if ($m) { $ffmpeg = $m.FullName } }\r\n");
-    script.write("Write-Output ('YTDLP_PATH=' + (FindExe 'yt-dlp.exe'))\r\n");
-    script.write("Write-Output ('SPOTIFY_DLP_PATH=' + (FindExe 'spotify-dlp.exe'))\r\n");
+    script.write("$reportedYtdlp = if ($YtdlpPath -and (Test-Path -LiteralPath $YtdlpPath)) { $YtdlpPath } else { FindExe 'yt-dlp.exe' }\r\n");
+    script.write("$reportedSpotify = if ($SpotifyDlpPath -and (Test-Path -LiteralPath $SpotifyDlpPath)) { $SpotifyDlpPath } else { FindExe 'spotify-dlp.exe' }\r\n");
+    script.write("Write-Output ('YTDLP_PATH=' + $reportedYtdlp)\r\n");
+    script.write("Write-Output ('SPOTIFY_DLP_PATH=' + $reportedSpotify)\r\n");
     script.write("Write-Output ('FFMPEG_PATH=' + $ffmpeg)\r\n");
     script.close();
     return script;
@@ -2169,7 +2344,7 @@
     if (requestedPreset.id === "auto") {
       return conversionPresetById(compatibility && compatibility.recommendedPresetId ? compatibility.recommendedPresetId : "h264_high", settings);
     }
-    if (compatibility && !compatibility.mediaInfo.hasVideo && requestedPreset.outputType === "video") {
+    if (compatibility && !compatibility.mediaInfo.hasVideo && compatibility.mediaInfo.hasAudio && requestedPreset.outputType === "video") {
       return conversionPresetById("audio_wav_48k", settings);
     }
     return requestedPreset;
@@ -3038,7 +3213,11 @@
         "-ExecutionPolicy",
         "Bypass",
         "-File",
-        script.fsName
+        script.fsName,
+        "-YtdlpPath",
+        settings.ytdlpPath || "yt-dlp",
+        "-SpotifyDlpPath",
+        settings.spotifyDlpPath || "spotify-dlp"
       ], "dependency-update", settings, settingsFolder().fsName);
       var output = runnerResult.output || "";
       var ytMatch = /YTDLP_PATH=(.*)/.exec(output);

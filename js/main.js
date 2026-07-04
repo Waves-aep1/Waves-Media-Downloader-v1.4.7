@@ -198,8 +198,19 @@
       .replace(/\n/g, "\\n");
   }
 
+  function cepExtensionPath() {
+    try {
+      if (window.__adobe_cep__ && typeof window.__adobe_cep__.getSystemPath === "function") {
+        return decodeURI(window.__adobe_cep__.getSystemPath("extension") || "");
+      }
+    } catch (error) {}
+    return "";
+  }
+
   function evalHost(functionName, payload, callback) {
-    var script = functionName + "(\"" + escapeForExtendScript(JSON.stringify(payload || {})) + "\")";
+    var extensionPath = cepExtensionPath();
+    var script = "$.global.WAVES_EXTENSION_PATH=\"" + escapeForExtendScript(extensionPath) + "\";" +
+      functionName + "(\"" + escapeForExtendScript(JSON.stringify(payload || {})) + "\")";
     cs.evalScript(script, function (raw) {
       var result;
       try {
